@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LeakStream Viewer</title>
+    
+    <!-- SECURITY HEADER -->
+    <meta http-equiv="Content-Security-Policy" 
+          content="default-src 'self'; 
+                   script-src 'self' https://www.gstatic.com; 
+                   style-src 'self' 'unsafe-inline'; 
+                   img-src 'self' https: data:;
+                   media-src 'self' https:;
+                   connect-src 'self' https://leakstream-4f62f.firebaseio.com https://leakstream-4f62f.firebasestorage.app;">
+    
+    <style>
+        /* === RESET === */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; background: #000; color: #fff; }
+        .hidden { display: none !important; }
+        
+        /* === SNOW === */
+        .snow-container { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9999; }
+        .snow { position: absolute; background: #fff; border-radius: 50%; opacity: 0.8; animation: fall linear infinite; }
+        @keyframes fall { to { transform: translateY(100vh); } }
+        
+        /* === ENTRY PAGE === */
+        #entryPage { height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+        .banner { width: 90%; max-width: 800px; margin: 20px auto; border: 2px solid #333; overflow: hidden; }
+        .banner img { width: 100%; display: block; }
+        .title { font-size: 2rem; margin: 20px 0; }
+        .buttons { display: flex; gap: 20px; margin: 30px 0; }
+        .btn { padding: 12px 30px; font-size: 1rem; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; }
+        .btn-no { background: #ff0000; color: white; animation: pulse-red 2s infinite; }
+        .btn-no:hover { background: #cc0000; transform: scale(1.05); }
+        .btn-yes { background: #000; color: #fff; border: 2px solid #fff; }
+        .btn-yes:hover { animation: glitch 0.3s infinite; }
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 20px rgba(255, 0, 0, 0.5); }
+            50% { box-shadow: 0 0 40px rgba(255, 0, 0, 0.8); }
+            100% { box-shadow: 0 0 20px rgba(255, 0, 0, 0.5); }
+        }
+        @keyframes glitch {
+            0% { background: #000; color: #fff; } 20% { background: #fff; color: #000; }
+            40% { background: #000; color: #fff; } 60% { background: #fff; color: #000; }
+            80% { background: #000; color: #fff; } 100% { background: #000; color: #fff; }
+        }
+        
+        /* === MAIN PAGE === */
+        #mainPage { min-height: 100vh; }
+        .header { background: #111; padding: 15px; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
+        .logo { font-size: 1.2rem; font-weight: bold; text-transform: uppercase; }
+        .stats { color: #666; font-size: 0.8rem; }
+        
+        /* === SEARCH BAR === */
+        .search-container { background: #111; padding: 15px; border-bottom: 1px solid #333; }
+        .search-box { display: flex; gap: 10px; max-width: 600px; margin: 0 auto; }
+        .search-input { flex: 1; padding: 12px; background: #000; border: 1px solid #333; color: #fff; font-size: 1rem; }
+        .search-btn { padding: 12px 24px; background: #000; color: #fff; border: 1px solid #333; cursor: pointer; }
+        .search-btn:hover { background: #222; }
+        .search-info { text-align: center; color: #666; margin-top: 10px; font-size: 0.9rem; }
+        
+        /* === POSTS (SCROLL DOWN STYLE) === */
+        .main-content { padding: 20px; max-width: 1200px; margin: 0 auto; }
+        .posts-container { display: flex; flex-direction: column; gap: 25px; }
+        
+        .post { background: #111; padding: 20px; border: 1px solid #333; border-radius: 5px; transition: all 0.3s ease; }
+        .post-header { display: flex; justify-content: space-between; margin-bottom: 15px; color: #666; font-size: 0.8rem; border-bottom: 1px solid #333; padding-bottom: 10px; }
+        
+        .post-title { color: #fff; margin-bottom: 10px; font-size: 1.2rem; font-weight: bold; }
+        .post-description { color: #888; margin-bottom: 15px; font-size: 0.95rem; line-height: 1.5; }
+        
+        /* VIDEO/IMAGE - OLD STYLE */
+        .post-media { margin: 15px 0; border-radius: 5px; overflow: hidden; background: #000; }
+        .post-media video { width: 100%; max-height: 500px; display: block; background: #000; }
+        .post-media img { width: 100%; max-height: 500px; object-fit: contain; display: block; background: #000; }
+        
+        .post-url { color: #666; font-size: 0.8rem; word-break: break-all; padding: 10px; background: #1a1a1a; margin: 10px 0; border-radius: 3px; font-family: monospace; }
+        
+        .post-actions { display: flex; gap: 15px; margin-top: 15px; color: #666; font-size: 0.8rem; }
+        .action-btn { cursor: pointer; padding: 5px 10px; transition: color 0.3s; }
+        .action-btn:hover { color: #fff; }
+        
+        /* === UTILITIES === */
+        .no-posts { text-align: center; color: #666; padding: 50px; font-size: 1.1rem; }
+        .loading { text-align: center; color: #666; padding: 40px; }
+        
+        .back-btn { position: fixed; bottom: 20px; left: 20px; background: #111; color: #666; border: 1px solid #333; padding: 10px 20px; cursor: pointer; z-index: 100; }
+        .back-btn:hover { color: #fff; border-color: #fff; }
+        
+        .notification { position: fixed; top: 20px; right: 20px; background: #fff; color: #000; padding: 10px 20px; display: none; z-index: 1000; animation: slideIn 0.3s; }
+        @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        
+        @media (max-width: 768px) {
+            .search-box { flex-direction: column; }
+            .main-content { padding: 15px; }
+            .post { padding: 15px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- SNOW -->
+    <div class="snow-container" id="snowContainer"></div>
+    
+    <!-- ENTRY PAGE -->
+    <div id="entryPage">
+        <h1 class="title">ENTRY POINT</h1>
+        <div class="banner">
+            <img src="https://i.postimg.cc/W1LwgPyX/image.png" alt="Banner">
+        </div>
+        <div class="buttons">
+            <button class="btn btn-no" onclick="redirectNo()">No</button>
+            <button class="btn btn-yes" onclick="enterMainPage()">Yes, I accept my fate</button>
+        </div>
+    </div>
+    
+    <!-- MAIN PAGE (VIEWER ONLY) -->
+    <div id="mainPage" class="hidden">
+        <!-- HEADER -->
+        <div class="header">
+            <div class="logo">LEAKSTREAM VIEWER</div>
+            <div class="stats">Posts: <span id="postCount">0</span></div>
+        </div>
+        
+        <!-- SEARCH BAR -->
+        <div class="search-container">
+            <div class="search-box">
+                <input type="text" class="search-input" id="searchInput" placeholder="Type to filter by title...">
+                <button class="search-btn" onclick="clearSearch()">Clear</button>
+            </div>
+            <div class="search-info" id="searchInfo">Shows only posts with matching titles</div>
+        </div>
+        
+        <!-- MAIN CONTENT -->
+        <div class="main-content">
+            <div class="posts-container" id="postsContainer">
+                <div class="loading" id="loadingPosts">Loading posts...</div>
+                <div class="no-posts hidden" id="noPosts">No posts found</div>
+            </div>
+        </div>
+        
+        <!-- BACK BUTTON -->
+        <button class="back-btn" onclick="showEntryPage()">← Back to Entry</button>
+        
+        <!-- NOTIFICATION -->
+        <div class="notification" id="notification"></div>
+    </div>
+
+    <script>
+        // ===== SECURITY SETTINGS =====
+        const SECURITY = {
+            maxPosts: 100,                    // Limit posts loaded
+            reportCooldown: 10000,            // 10 seconds between reports
+            maxTitleLength: 200,
+            maxContentLength: 5000
+        };
+        
+        // ===== INITIAL SETUP =====
+        localStorage.removeItem('accepted');
+        createSnow();
+        
+        // ===== SNOW =====
+        function createSnow() {
+            const container = document.getElementById('snowContainer');
+            for (let i = 0; i < 40; i++) {
+                const snow = document.createElement('div');
+                snow.className = 'snow';
+                const size = Math.random() * 4 + 2;
+                snow.style.width = snow.style.height = `${size}px`;
+                snow.style.left = `${Math.random() * 100}%`;
+                snow.style.animationDuration = `${Math.random() * 8 + 8}s`;
+                snow.style.animationDelay = `${Math.random() * 5}s`;
+                container.appendChild(snow);
+            }
+        }
+        
+        // ===== PAGE NAVIGATION =====
+        function showEntryPage() {
+            if (confirm("Return to entry page?")) {
+                document.getElementById('entryPage').classList.remove('hidden');
+                document.getElementById('mainPage').classList.add('hidden');
+            }
+        }
+        
+        function enterMainPage() {
+            localStorage.setItem('accepted', 'true');
+            document.getElementById('entryPage').classList.add('hidden');
+            document.getElementById('mainPage').classList.remove('hidden');
+            initFirebase();
+        }
+        
+        function redirectNo() {
+            window.location.href = "https://youtu.be/e_04ZrNroTo";
+        }
+        
+        // Glitch effect for Yes button
+        setInterval(() => {
+            const yesBtn = document.querySelector('.btn-yes');
+            if (yesBtn && Math.random() > 0.7) {
+                yesBtn.style.animation = 'glitch 0.3s';
+                setTimeout(() => yesBtn.style.animation = '', 300);
+            }
+        }, 2000);
+        
+        // ===== FIREBASE CONFIG =====
+        const firebaseConfig = {
+            apiKey: "AIzaSyAyTSyWhLVe22jynP94cp9OEg6IC5-OhdE",
+            authDomain: "leakstream-4f62f.firebaseapp.com",
+            projectId: "leakstream-4f62f",
+            storageBucket: "leakstream-4f62f.firebasestorage.app",
+            messagingSenderId: "886997714546",
+            appId: "1:886997714546:web:b7fcbb9b28010d5ec564eb",
+            measurementId: "G-RXHE019ZWT"
+        };
+        
+        let db = null;
+        let allPosts = [];
+        let lastReportTime = 0;
+        
+        // ===== INITIALIZE FIREBASE =====
+        function initFirebase() {
+            try {
+                // Check if Firebase already loaded
+                if (typeof firebase === 'undefined') {
+                    // Load Firebase SDK
+                    const script1 = document.createElement('script');
+                    script1.src = 'https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js';
+                    script1.onload = () => {
+                        const script2 = document.createElement('script');
+                        script2.src = 'https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js';
+                        script2.onload = () => {
+                            initializeFirebaseApp();
+                        };
+                        document.head.appendChild(script2);
+                    };
+                    document.head.appendChild(script1);
+                } else {
+                    initializeFirebaseApp();
+                }
+                
+            } catch (error) {
+                console.error("Firebase loading error:", error);
+                document.getElementById('loadingPosts').innerHTML = "Connection error";
+            }
+        }
+        
+        function initializeFirebaseApp() {
+            try {
+                firebase.initializeApp(firebaseConfig);
+                db = firebase.firestore();
+                loadPosts();
+            } catch (error) {
+                // App might already be initialized
+                if (error.code === 'app/duplicate-app') {
+                    db = firebase.firestore();
+                    loadPosts();
+                } else {
+                    console.error("Firebase init error:", error);
+                    document.getElementById('loadingPosts').innerHTML = "Connection error";
+                }
+            }
+        }
+        
+        // ===== LOAD POSTS =====
+        function loadPosts() {
+            if (!db) {
+                document.getElementById('loadingPosts').innerHTML = "Database not connected";
+                return;
+            }
+            
+            document.getElementById('loadingPosts').classList.remove('hidden');
+            document.getElementById('noPosts').classList.add('hidden');
+            
+            db.collection('posts')
+                .orderBy('timestamp', 'desc')
+                .limit(SECURITY.maxPosts)
+                .onSnapshot(snapshot => {
+                    allPosts = [];
+                    snapshot.forEach(doc => {
+                        const data = doc.data();
+                        data.id = doc.id;
+                        allPosts.push(data);
+                    });
+                    
+                    document.getElementById('postCount').textContent = allPosts.length;
+                    renderAllPosts();
+                    filterPosts();
+                    
+                }, error => {
+                    console.error("Posts error:", error);
+                    document.getElementById('loadingPosts').innerHTML = "Error loading posts";
+                    // Fallback to offline mode
+                    if (allPosts.length > 0) {
+                        renderAllPosts();
+                    }
+                });
+        }
+        
+        // ===== RENDER ALL POSTS =====
+        function renderAllPosts() {
+            const container = document.getElementById('postsContainer');
+            const loading = document.getElementById('loadingPosts');
+            const noPosts = document.getElementById('noPosts');
+            
+            loading.classList.add('hidden');
+            
+            if (allPosts.length === 0) {
+                noPosts.classList.remove('hidden');
+                noPosts.textContent = "No posts available yet";
+                container.innerHTML = '';
+                return;
+            }
+            
+            noPosts.classList.add('hidden');
+            
+            let html = '';
+            allPosts.forEach(post => {
+                const date = post.timestamp?.toDate ? new Date(post.timestamp.toDate()).toLocaleString() : 'Recently';
+                const safeTitle = sanitizeHTML(truncateText(post.title || '', SECURITY.maxTitleLength));
+                const safeContent = post.content ? sanitizeHTML(truncateText(post.content, SECURITY.maxContentLength)) : '';
+                const safeMediaUrl = post.mediaUrl ? sanitizeHTML(post.mediaUrl) : '';
+                
+                html += `
+                    <div class="post" id="post-${post.id}" data-title="${safeTitle.toLowerCase()}">
+                        <div class="post-header">
+                            <span>${date}</span>
+                            <span>${post.mediaType || 'text'}</span>
+                        </div>
+                        
+                        <h3 class="post-title">${safeTitle}</h3>
+                        
+                        ${safeContent ? `<div class="post-description">${safeContent}</div>` : ''}
+                        
+                        ${post.mediaUrl ? `
+                            <div class="post-media">
+                                ${post.mediaType === 'video' ? `
+                                    <video controls playsinline preload="metadata">
+                                        <source src="${safeMediaUrl}" type="video/mp4">
+                                        Your browser does not support the video tag.
+                                    </video>
+                                ` : post.mediaType === 'image' ? `
+                                    <img src="${safeMediaUrl}" alt="Post image" loading="lazy" onerror="this.style.display='none'">
+                                ` : ''}
+                            </div>
+                            <div class="post-url">${truncateUrl(safeMediaUrl, 70)}</div>
+                        ` : ''}
+                        
+                        <div class="post-actions">
+                            <span class="action-btn" onclick="copyLink('${post.id}')">Copy Link</span>
+                            <span class="action-btn" onclick="reportPost('${post.id}')">Report</span>
+                        </div>
+                    </div>
+                `;
+            });
+            
+            container.innerHTML = html;
+            
+            // Add video fullscreen on click for mobile
+            setTimeout(() => {
+                document.querySelectorAll('.post-media video').forEach(video => {
+                    video.addEventListener('click', function() {
+                        if (this.requestFullscreen) {
+                            this.requestFullscreen();
+                        } else if (this.webkitRequestFullscreen) {
+                            this.webkitRequestFullscreen();
+                        }
+                    });
+                });
+            }, 100);
+        }
+        
+        // ===== INSTANT FILTERING =====
+        function filterPosts() {
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase().trim();
+            const searchInfo = document.getElementById('searchInfo');
+            const allPostElements = document.querySelectorAll('.post');
+            const noPosts = document.getElementById('noPosts');
+            
+            let visibleCount = 0;
+            
+            if (!searchTerm) {
+                // Show ALL posts when search is empty
+                allPostElements.forEach(post => {
+                    post.style.display = 'block';
+                    visibleCount++;
+                });
+                searchInfo.textContent = `Showing all ${allPosts.length} posts`;
+                noPosts.classList.add('hidden');
+                return;
+            }
+            
+            // Hide all posts first
+            allPostElements.forEach(post => {
+                post.style.display = 'none';
+            });
+            
+            // Show only posts with matching titles
+            allPostElements.forEach(post => {
+                const postTitle = post.getAttribute('data-title') || '';
+                if (postTitle.includes(searchTerm)) {
+                    post.style.display = 'block';
+                    visibleCount++;
+                }
+            });
+            
+            // Update search info
+            searchInfo.textContent = `Showing ${visibleCount} posts with titles containing "${searchTerm}"`;
+            
+            // Show "no results" if nothing matches
+            if (visibleCount === 0) {
+                noPosts.classList.remove('hidden');
+                noPosts.textContent = `No posts found with title containing "${searchTerm}"`;
+            } else {
+                noPosts.classList.add('hidden');
+            }
+        }
+        
+        function clearSearch() {
+            document.getElementById('searchInput').value = '';
+            filterPosts();
+        }
+        
+        // INSTANT FILTERING AS YOU TYPE
+        document.getElementById('searchInput').addEventListener('input', function() {
+            filterPosts();
+        });
+        
+        // Clear search with Escape key
+        document.getElementById('searchInput').addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                this.value = '';
+                filterPosts();
+            }
+        });
+        
+        // ===== POST ACTIONS =====
+        function copyLink(postId) {
+            const url = window.location.origin + window.location.pathname + '#' + postId;
+            navigator.clipboard.writeText(url).then(() => {
+                showNotification("Link copied!");
+            }).catch(() => {
+                // Fallback for older browsers
+                const textArea = document.createElement('textarea');
+                textArea.value = url;
+                document.body.appendChild(textArea);
+                textArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textArea);
+                showNotification("Link copied!");
+            });
+        }
+        
+        function reportPost(postId) {
+            const now = Date.now();
+            
+            // Rate limiting
+            if (now - lastReportTime < SECURITY.reportCooldown) {
+                showNotification(`Please wait ${Math.ceil((SECURITY.reportCooldown - (now - lastReportTime)) / 1000)} seconds before reporting again`);
+                return;
+            }
+            
+            if (confirm("Report this post as inappropriate?")) {
+                lastReportTime = now;
+                
+                if (db) {
+                    try {
+                        db.collection('reports').add({
+                            postId: postId,
+                            reason: "User reported",
+                            timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+                            userAgent: truncateText(navigator.userAgent, 200),
+                            url: window.location.href
+                        });
+                        showNotification("Post reported. Thank you!");
+                    } catch (error) {
+                        console.error("Error saving report:", error);
+                        showNotification("Report failed. Please try again.");
+                    }
+                } else {
+                    showNotification("Report logged locally.");
+                }
+            }
+        }
+        
+        // ===== UTILITIES =====
+        function showNotification(message) {
+            const notification = document.getElementById('notification');
+            notification.textContent = message;
+            notification.style.display = 'block';
+            
+            setTimeout(() => {
+                notification.style.display = 'none';
+            }, 2000);
+        }
+        
+        function sanitizeHTML(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+        
+        function truncateText(text, maxLength) {
+            if (!text || text.length <= maxLength) return text || '';
+            return text.substring(0, maxLength) + '...';
+        }
+        
+        function truncateUrl(url, maxLength) {
+            if (!url || url.length <= maxLength) return url || '';
+            return url.substring(0, maxLength) + '...';
+        }
+        
+        // ===== HIDDEN LINKS =====
+        const hiddenLinks = [
+            "https://bestgore.com/",
+            "https://stackoverflow.com",
+            "https://developer.mozilla.org",
+            "https://www.w3schools.com"
+        ];
+        
+        window.hiddenLinks = hiddenLinks;
+        
+        // ===== INITIALIZATION =====
+        if (localStorage.getItem('accepted') === 'true') {
+            document.getElementById('entryPage').classList.add('hidden');
+            document.getElementById('mainPage').classList.remove('hidden');
+            initFirebase();
+        }
+        
+        // ===== ERROR HANDLING =====
+        window.addEventListener('error', function(e) {
+            console.error('Global error:', e.error);
+        });
+        
+        // ===== OFFLINE SUPPORT =====
+        window.addEventListener('online', function() {
+            if (db && allPosts.length === 0) {
+                loadPosts();
+            }
+        });
+    </script>
+</body>
+</html>
